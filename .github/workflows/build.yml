@@ -1,0 +1,88 @@
+name: Build APK and ZIP
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    name: Build Web ZIP & Android APK
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Setup Java 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '21'
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install dependencies
+        run: npm ci || npm install
+
+      - name: Typecheck & build web app
+        run: |
+          npm run typecheck
+          npm run build
+
+      - name: Package Web ZIP
+        run: |
+          cd dist
+          zip -r ../olx-perekup-web.zip .
+          cd ..
+          ls -lh olx-perekup-web.zip
+
+      - name: Add & sync Capacitor Android platform
+        run: |
+          if [ ! -d "android" ]; then
+            npx cap add android
+          fi
+          npx cap sync android
+
+      - name: Build Debug APK
+        run: |
+          cd android
+          chmod +x gradlew
+          ./gradlew assembleDebug --no-daemon
+          cp app/build/outputs/apk/debug/app-debug.apk ../olx-perekup-debug.apk
+          cd ..
+          ls -lh olx-perekup-debug.apk
+
+      - name: Upload ZIP artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: olx-perekup-web-zip
+          path: olx-perekup-web.zip
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: olx-perekup-debug-apk
+          path: olx-perekup-debug.apk
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v1.0.${{ github.run_number }}
+          name: Оликс Перекуп v1.0.${{ github.run_number }}
+          body: |
+            Автоматическая сборка **Оликс Перекуп**!
+            - `olx-perekup-debug.apk` — готовый установочный APK для Android
+            - `olx-perekup-web.zip` — автономная веб-версия (можно открыть в браузере)
+          files: |
+            olx-perekup-debug.apk
+            olx-perekup-web.zip
