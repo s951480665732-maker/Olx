@@ -44,8 +44,8 @@ export const DownloadModal: React.FC<Props> = ({
           {!showRefuseConfirm ? (
             <>
               <p className="card-sub">
-                Для полной работы «Оликс Перекуп» можно скачать небольшую нейросеть. Лучше по Wi-Fi.
-                Для запуска ИИ всё равно нужен интернет.
+                Движок нейросети (<code>llama.cpp WASM</code>) уже <strong>вшит в саму программу</strong> — Termux не нужен!
+                Модель скачивается один раз (лучше по Wi-Fi) и работает прямо в приложении без интернета.
               </p>
 
               <div className="card" style={{ background: 'var(--surface-2)' }}>

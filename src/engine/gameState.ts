@@ -26,7 +26,7 @@ export function createInitialState(): GameState {
   };
 
   return {
-    version: '1.1.0',
+    version: '1.2.0',
     playerName: 'Перекуп',
     city: 'Киев',
     day: 1,

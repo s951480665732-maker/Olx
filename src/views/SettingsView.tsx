@@ -80,7 +80,8 @@ export const SettingsView: React.FC<Props> = ({
       <div className="card">
         <div className="card-title">Нейросеть в игре</div>
         <p className="card-sub">
-          Без ключей и лимитов. Модель скачивается один раз. Для запуска ИИ нужен интернет.
+          Работает <strong>прямо внутри приложения</strong> (движок <code>llama.cpp WASM</code> вшит в APK — Termux не нужен!).
+          Модель скачивается один раз и сохраняется в памяти телефона для офлайн-ответов.
         </p>
         <div className="small muted mb-8">Умная скачиваемая модель (GGUF / ONNX):</div>
         <select

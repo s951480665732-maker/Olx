@@ -1,7 +1,7 @@
 /**
  * Проверка обновлений игры через GitHub Releases API.
  */
-export const CURRENT_APP_VERSION = '1.1.0';
+export const CURRENT_APP_VERSION = '1.2.0';
 const REPO = 's951480665732-maker/Olx';
 
 export interface UpdateCheckResult {
