@@ -21,7 +21,7 @@ export const DownloadModal: React.FC<Props> = ({
   onDecline,
 }) => {
   const [includeAi, setIncludeAi] = useState(true);
-  const [includeVoice, setIncludeVoice] = useState(true);
+  const includeVoice = false;
   const [showRefuseConfirm, setShowRefuseConfirm] = useState(false);
 
   const aiModel = LOCAL_AI_MODELS.find((m) => m.id === selectedAiId) || LOCAL_AI_MODELS[0];
@@ -44,8 +44,8 @@ export const DownloadModal: React.FC<Props> = ({
           {!showRefuseConfirm ? (
             <>
               <p className="card-sub">
-                Для полной работы «Оликс Перекуп» без интернета можно скачать умную локальную нейросеть и распознаватель голоса.
-                Игра точно покажет, сколько они весят.
+                Для полной работы «Оликс Перекуп» можно скачать небольшую нейросеть. Лучше по Wi-Fi.
+                Для запуска ИИ всё равно нужен интернет.
               </p>
 
               <div className="card" style={{ background: 'var(--surface-2)' }}>
@@ -73,35 +73,6 @@ export const DownloadModal: React.FC<Props> = ({
                   ))}
                 </select>
                 <p className="tiny muted mt-8">{aiModel.description}</p>
-              </div>
-
-              <div className="card" style={{ background: 'var(--surface-2)' }}>
-                <div className="row-between mb-8">
-                  <label className="gap-8" style={{ cursor: 'pointer' }}>
-                    <input
-                      type="checkbox"
-                      checked={includeVoice}
-                      onChange={(e) => setIncludeVoice(e.target.checked)}
-                    />
-                    <span className="bold gap-8">
-                      <Mic size={14} /> Распознаватель голоса
-                    </span>
-                  </label>
-                  <span className="tag green">{voiceModel.sizeMB} МБ</span>
-                </div>
-                <select
-                  className="input"
-                  value={selectedVoiceId}
-                  onChange={(e) => onSelectVoice(e.target.value)}
-                  disabled={!includeVoice}
-                >
-                  {VOICE_MODELS.map((v) => (
-                    <option key={v.id} value={v.id}>
-                      {v.name} — {v.sizeMB} МБ ({v.language})
-                    </option>
-                  ))}
-                </select>
-                <p className="tiny muted mt-8">{voiceModel.description}</p>
               </div>
 
               <div className="row-between mt-12 mb-8">
@@ -136,7 +107,6 @@ export const DownloadModal: React.FC<Props> = ({
               </p>
               <ul className="small muted" style={{ lineHeight: 1.7, paddingLeft: 18 }}>
                 <li>Офлайн-веса большой нейросети не будут загружены (останется встроенный облегчённый движок).</li>
-                <li>Офлайн-распознавание голоса не будет работать (только встроенный микрофон браузера при наличии сети).</li>
                 <li>Сложная генерация модов и товаров будет ограничена шаблонами (или нужен свой API-ключ в Настройках).</li>
               </ul>
               <p className="small muted mt-8">

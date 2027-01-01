@@ -1,16 +1,26 @@
 import React from 'react';
 import { ProductImage } from '../components/ProductImage';
 import { formatMoney } from '../engine/gameState';
-import { GameState, ProductDef } from '../types';
+import { GameState, ProductDef, TabId } from '../types';
 
 interface Props {
   state: GameState;
   allProducts: ProductDef[];
   onBuyPromo: (level: 1 | 2, cost: number) => void;
   onOpenWarehouse: () => void;
+  onOpenTab: (tab: TabId) => void;
 }
 
-export const ProfileView: React.FC<Props> = ({ state, allProducts, onBuyPromo, onOpenWarehouse }) => {
+const SECTIONS: { id: TabId; label: string }[] = [
+  { id: 'listings', label: 'Мои объявления' },
+  { id: 'warehouse', label: 'Склад' },
+  { id: 'chats', label: 'Сообщения' },
+  { id: 'journal', label: 'Журнал операций' },
+  { id: 'apps', label: 'Приложения' },
+  { id: 'settings', label: 'Настройки' },
+];
+
+export const ProfileView: React.FC<Props> = ({ state, allProducts, onBuyPromo, onOpenWarehouse, onOpenTab }) => {
   const cur = state.settings.currency;
   const myPhoneInv = state.inventory.find((i) => i.isMyPhone);
   const myPhone = myPhoneInv ? allProducts.find((p) => p.id === myPhoneInv.productId) : null;
@@ -19,7 +29,18 @@ export const ProfileView: React.FC<Props> = ({ state, allProducts, onBuyPromo, o
 
   return (
     <div>
-      {/* Profile header card matching screenshot 5 */}
+      <h2 className="page-title">Привет, {state.playerName}!</h2>
+      <p className="small muted">
+        Кошелёк: {formatMoney(state.balance, cur)} · Вклад: {formatMoney(state.depositBalance, cur)}
+      </p>
+      <button className="btn-wide" onClick={() => onOpenTab('listings')}>Опубликовать объявление</button>
+      <div className="card">
+        {SECTIONS.map((s) => (
+          <button key={s.id} className="sheet-row row-between" onClick={() => onOpenTab(s.id)}>
+            {s.label}<span className="muted">›</span>
+          </button>
+        ))}
+      </div>
       <div className="card">
         <div className="row-between">
           <div className="gap-8">

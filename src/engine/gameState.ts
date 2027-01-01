@@ -26,7 +26,7 @@ export function createInitialState(): GameState {
   };
 
   return {
-    version: '1.0.0',
+    version: '1.1.0',
     playerName: 'Перекуп',
     city: 'Киев',
     day: 1,
@@ -207,7 +207,7 @@ export function createInitialState(): GameState {
       music: false,
       vibration: true,
       confirmBeforeSell: true,
-      theme: 'black',
+      theme: 'light',
       accent: 'blue',
       chatTempo: 'normal',
       currency: '₴',
@@ -223,7 +223,12 @@ export function createInitialState(): GameState {
       model: 'gemini-2.0-flash',
       enabled: false,
     },
-    selectedLocalModelId: 'qwen3.5-0.8b-q4',
+    uiVersion: 2,
+    favorites: [],
+    recentViewed: [],
+    recentSearches: [],
+    savedSearches: [],
+    selectedLocalModelId: 'qwen2.5-0.5b',
     downloadedLocalModelIds: [],
     selectedVoiceModelId: 'whisper-tiny-int8',
     downloadedVoiceModelIds: [],
@@ -243,27 +248,41 @@ export function createInitialState(): GameState {
   };
 }
 
+/** Дополняет старое сохранение новыми полями. */
+export function normalizeState(parsed: any): GameState {
+  const base = createInitialState();
+  const state: GameState = {
+    ...base,
+    ...parsed,
+    settings: { ...base.settings, ...(parsed.settings || {}) },
+    apiAi: { ...base.apiAi, ...(parsed.apiAi || {}) },
+    skills: { ...base.skills, ...(parsed.skills || {}) },
+    stats: { ...base.stats, ...(parsed.stats || {}) },
+  };
+  // Один раз переключаем старые сохранения на новый светлый вид
+  if (!parsed.uiVersion) {
+    state.settings.theme = 'light';
+    // раньше «Скачать» ничего не скачивало, поэтому сбрасываем отметки
+    state.downloadedLocalModelIds = [];
+    state.selectedLocalModelId = base.selectedLocalModelId;
+  }
+  return state;
+}
+
 export function loadState(): GameState {
   try {
     const raw = localStorage.getItem(SAVE_KEY);
-    if (!raw) return createInitialState();
-    const parsed = JSON.parse(raw);
-    const base = createInitialState();
-    return {
-      ...base,
-      ...parsed,
-      settings: { ...base.settings, ...(parsed.settings || {}) },
-      apiAi: { ...base.apiAi, ...(parsed.apiAi || {}) },
-      skills: { ...base.skills, ...(parsed.skills || {}) },
-      stats: { ...base.stats, ...(parsed.stats || {}) },
-    };
+    return raw ? normalizeState(JSON.parse(raw)) : createInitialState();
   } catch {
     return createInitialState();
   }
 }
 
-export function saveState(state: GameState): void {
+export function saveState(state: GameState): boolean {
   try {
     localStorage.setItem(SAVE_KEY, JSON.stringify(state));
-  } catch {}
+    return true;
+  } catch {
+    return false;
+  }
 }

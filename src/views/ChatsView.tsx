@@ -1,9 +1,11 @@
-import React, { useMemo, useRef, useState } from 'react';
-import { ArrowLeft, CheckCircle2, Mic, MicOff, Paperclip, Repeat, Send } from 'lucide-react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { ArrowLeft, CheckCircle2, Mic, MicOff, Paperclip, Repeat, Send, X } from 'lucide-react';
+import { ChatMediaGrid } from '../components/ChatMediaGrid';
+import { MAX_MEDIA, PreparedMedia, prepareMedia, storeMedia, useBlobUrl } from '../engine/media';
 import { ProductImage } from '../components/ProductImage';
 import { formatMoney } from '../engine/gameState';
 import { startVoiceCapture } from '../engine/voice';
-import { ChatThread, InventoryItem, ProductDef } from '../types';
+import { ChatMedia, ChatThread, InventoryItem, ProductDef } from '../types';
 
 interface Props {
   chats: ChatThread[];
@@ -12,13 +14,26 @@ interface Props {
   currency: string;
   quickReplies: boolean;
   onOpenChat: (chatId: string) => void;
-  onSendMessage: (chatId: string, text: string, imageDataUrl?: string) => void;
+  initialChatId: string | null;
+  onThreadChange: (open: boolean) => void;
+  onSendMessage: (chatId: string, text: string, media?: ChatMedia[]) => void;
   onCompleteDeal: (chatId: string) => void;
   onProposeSwap: (chatId: string, itemUid: string) => void;
   onToast: (msg: string) => void;
 }
 
 const BADGE_COLORS = ['#ffd166', '#9bc2ff', '#7ce2a5', '#f5f7fa', '#ff9ec2', '#ffb84d'];
+
+const PendingThumb: React.FC<{ item: PreparedMedia; onRemove: () => void }> = ({ item, onRemove }) => {
+  const url = useBlobUrl(item.thumb || item.full);
+  return (
+    <div className="media-cell pending">
+      {url && item.type === 'image' && <img src={url} alt="" />}
+      {url && item.type === 'video' && <video src={`${url}#t=0.1`} preload="metadata" muted playsInline />}
+      <button type="button" className="media-remove" onClick={onRemove} aria-label="Убрать"><X size={12} /></button>
+    </div>
+  );
+};
 
 export const ChatsView: React.FC<Props> = ({
   chats,
@@ -27,13 +42,17 @@ export const ChatsView: React.FC<Props> = ({
   currency,
   quickReplies,
   onOpenChat,
+  initialChatId,
+  onThreadChange,
   onSendMessage,
   onCompleteDeal,
   onProposeSwap,
   onToast,
 }) => {
-  const [filter, setFilter] = useState<'all' | 'new' | 'selling' | 'buying' | 'buyout'>('all');
-  const [activeId, setActiveId] = useState<string | null>(null);
+  const [filter, setFilter] = useState<'buying' | 'selling'>('buying');
+  const [activeId, setActiveId] = useState<string | null>(initialChatId);
+  const [pending, setPending] = useState<PreparedMedia[]>([]);
+  const [busy, setBusy] = useState('');
   const [text, setText] = useState('');
   const [swapPicker, setSwapPicker] = useState(false);
   const [listening, setListening] = useState(false);
@@ -46,22 +65,76 @@ export const ChatsView: React.FC<Props> = ({
     return m;
   }, [allProducts]);
 
-  const filtered = useMemo(() => {
-    return chats.filter((c) => {
-      if (filter === 'new') return c.unread > 0 || c.status === 'новое';
-      if (filter === 'selling') return c.kind === 'selling';
-      if (filter === 'buying') return c.kind === 'buying';
-      if (filter === 'buyout') return c.kind === 'buyout';
-      return true;
-    });
-  }, [chats, filter]);
-
-  const newCount = chats.filter((c) => c.unread > 0 || c.status === 'новое').length;
+  const filtered = chats.filter((ch) => (filter === 'buying' ? ch.kind === 'buying' : ch.kind !== 'buying'));
   const activeChat = chats.find((c) => c.id === activeId) || null;
 
+  const threadOpen = Boolean(activeChat);
+  useEffect(() => {
+    onThreadChange(threadOpen);
+    return () => onThreadChange(false);
+  }, [threadOpen]);
+
+  useEffect(() => {
+    setPending([]);
+    if (initialChatId) onOpenChat(initialChatId);
+  }, []);
+
+  const messagesRef = useRef<HTMLDivElement>(null);
+  const messageCount = activeChat?.messages.length;
+  useEffect(() => {
+    const box = messagesRef.current;
+    if (box) box.scrollTop = box.scrollHeight;
+  }, [activeId, messageCount]);
+
   const openThread = (id: string) => {
+    setPending([]);
     setActiveId(id);
     onOpenChat(id);
+  };
+
+  const addFiles = async (list: FileList | null) => {
+    const files = Array.from(list || []);
+    if (!files.length) return;
+    const room = MAX_MEDIA - pending.length;
+    if (files.length > room) onToast(`За один раз можно максимум ${MAX_MEDIA} файлов`);
+    const chosen = files.slice(0, room);
+    let failed = '';
+    for (let i = 0; i < chosen.length; i++) {
+      setBusy(`Готовлю ${i + 1} из ${chosen.length}...`);
+      try {
+        const item = await prepareMedia(chosen[i]);
+        setPending((prev) => [...prev, item].slice(0, MAX_MEDIA));
+      } catch (err) {
+        failed = (err as Error).message;
+      }
+    }
+    setBusy('');
+    if (failed) onToast(failed);
+  };
+
+  const submit = async (chatId: string) => {
+    if (busy) return;
+    const message = text.trim();
+    if (!pending.length) {
+      if (!message) return;
+      onSendMessage(chatId, message);
+      setText('');
+      return;
+    }
+    setBusy('Отправляю...');
+    try {
+      const media: ChatMedia[] = [];
+      for (const item of pending) media.push(await storeMedia(item));
+      const photos = media.filter((m) => m.type === 'image').length;
+      const videos = media.length - photos;
+      const label = [photos && `фото: ${photos}`, videos && `видео: ${videos}`].filter(Boolean).join(', ');
+      onSendMessage(chatId, message || `Отправил ${label}`, media);
+      setPending([]);
+      setText('');
+    } catch {
+      onToast('Не хватило места на телефоне, файлы не отправлены');
+    }
+    setBusy('');
   };
 
   if (activeChat) {
@@ -103,9 +176,10 @@ export const ChatsView: React.FC<Props> = ({
           </span>
         </div>
 
-        <div className="chat-messages" style={{ flex: 1, overflowY: 'auto' }}>
+        <div ref={messagesRef} className="chat-messages" style={{ flex: 1, minHeight: 0, overflowY: 'auto' }}>
           {activeChat.messages.map((m) => (
             <div key={m.id} className={`msg-bubble ${m.sender}`}>
+              {m.media && <ChatMediaGrid items={m.media} />}
               {m.imageDataUrl && (
                 <img src={m.imageDataUrl} alt="photo" style={{ width: 120, borderRadius: 10, display: 'block', marginBottom: 4 }} />
               )}
@@ -167,31 +241,37 @@ export const ChatsView: React.FC<Props> = ({
               </div>
             )}
 
+            {(pending.length > 0 || busy) && (
+              <div style={{ marginBottom: 6 }}>
+                <div className="tiny muted mb-8">{busy || `Выбрано ${pending.length} из ${MAX_MEDIA}`}</div>
+                <div className="media-tray">
+                  {pending.map((item) => (
+                    <PendingThumb key={item.key} item={item} onRemove={() => setPending((prev) => prev.filter((x) => x.key !== item.key))} />
+                  ))}
+                </div>
+              </div>
+            )}
+
             <form
               className="chat-composer"
               style={{ margin: '0 -12px -12px' }}
               onSubmit={(e) => {
                 e.preventDefault();
-                if (!text.trim()) return;
-                onSendMessage(activeChat.id, text.trim());
-                setText('');
+                submit(activeChat.id);
               }}
             >
               <input
                 ref={fileRef}
                 type="file"
-                accept="image/*"
+                accept="image/*,video/*"
+                multiple
                 hidden
                 onChange={(e) => {
-                  const f = e.target.files?.[0];
-                  if (!f) return;
-                  const r = new FileReader();
-                  r.onload = () => onSendMessage(activeChat.id, 'Отправил фото', String(r.result));
-                  r.readAsDataURL(f);
-                  e.target.value = '';
+                  const input = e.target;
+                  addFiles(input.files).finally(() => { input.value = ''; });
                 }}
               />
-              <button type="button" className="icon-btn" onClick={() => fileRef.current?.click()} title="Прикрепить фото">
+              <button type="button" className="icon-btn" onClick={() => fileRef.current?.click()} title="Прикрепить фото и видео" disabled={Boolean(busy)}>
                 <Paperclip size={18} />
               </button>
               <button type="button" className="icon-btn" style={{ color: listening ? 'var(--red)' : undefined }} onClick={toggleVoice} title="Голосовой ввод">
@@ -203,7 +283,7 @@ export const ChatsView: React.FC<Props> = ({
                 onChange={(e) => setText(e.target.value)}
                 placeholder={listening ? 'Слушаю...' : 'Напиши сообщение...'}
               />
-              <button type="submit" className="btn-accent" style={{ padding: '9px 12px' }}>
+              <button type="submit" className="btn-accent" style={{ padding: '9px 12px' }} disabled={Boolean(busy)} aria-label="Отправить">
                 <Send size={16} />
               </button>
             </form>
@@ -215,22 +295,16 @@ export const ChatsView: React.FC<Props> = ({
 
   return (
     <div>
-      <h2 className="section-heading">
-        <span>Сообщения <span className="section-count">{chats.length}</span></span>
-      </h2>
-
-      <div className="chip-row">
-        <button className={`chip ${filter === 'all' ? 'active' : ''}`} onClick={() => setFilter('all')}>Все</button>
-        <button className={`chip ${filter === 'new' ? 'active' : ''}`} onClick={() => setFilter('new')}>Новые {newCount}</button>
-        <button className={`chip ${filter === 'selling' ? 'active' : ''}`} onClick={() => setFilter('selling')}>Я продаю</button>
-        <button className={`chip ${filter === 'buying' ? 'active' : ''}`} onClick={() => setFilter('buying')}>Я покупаю</button>
-        <button className={`chip ${filter === 'buyout' ? 'active' : ''}`} onClick={() => setFilter('buyout')}>Скупка</button>
+      <h2 className="page-title">Чат</h2>
+      <div className="segment-row">
+        <button className={`segment ${filter === 'buying' ? 'active' : ''}`} onClick={() => setFilter('buying')}>Покупаю</button>
+        <button className={`segment ${filter === 'selling' ? 'active' : ''}`} onClick={() => setFilter('selling')}>Продаю</button>
       </div>
 
       {filtered.length === 0 ? (
         <div className="empty-state">
-          <h3>Пока тихо</h3>
-          <p className="small">Напиши продавцу в «Поиск» или выставь товар на продажу!</p>
+          <h3>Сообщений пока нет</h3>
+          <p className="small">Напиши продавцу на Главной или выставь товар на продажу.</p>
         </div>
       ) : (
         filtered.map((c, idx) => {

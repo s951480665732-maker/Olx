@@ -1,5 +1,6 @@
 export type TabId =
   | 'search'
+  | 'favorites'
   | 'chats'
   | 'warehouse'
   | 'listings'
@@ -8,7 +9,7 @@ export type TabId =
   | 'profile'
   | 'settings';
 
-export type ThemeId = 'frike' | 'black' | 'graphite' | 'night' | 'cocoa' | 'forest';
+export type ThemeId = 'light' | 'frike' | 'black' | 'graphite' | 'night' | 'cocoa' | 'forest';
 export type AccentId = 'white' | 'lime' | 'blue' | 'pink' | 'orange';
 export type ChatTempo = 'calm' | 'normal' | 'fast';
 export type CurrencySymbol = '₴' | '₽';
@@ -99,7 +100,14 @@ export interface MarketListing {
   isOnlineTrend?: boolean;
 }
 
+export interface ChatMedia {
+  id: string;
+  thumbId?: string;
+  type: 'image' | 'video';
+}
+
 export interface ChatMessage {
+  media?: ChatMedia[];
   id: string;
   sender: 'me' | 'npc' | 'system';
   text: string;
@@ -268,6 +276,11 @@ export interface GameState {
   dailyGiftClaimedDay: number;
   inventory: InventoryItem[];
   listings: MarketListing[];
+  uiVersion: number;
+  favorites: MarketListing[];
+  recentViewed: MarketListing[];
+  recentSearches: string[];
+  savedSearches: string[];
   chats: ChatThread[];
   journal: JournalEntry[];
   customCategories: ProductCategory[];

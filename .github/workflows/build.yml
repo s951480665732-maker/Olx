@@ -81,8 +81,8 @@ jobs:
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.0.${{ github.run_number }}
-          name: Оликс Перекуп v1.0.${{ github.run_number }}
+          tag_name: v1.1.${{ github.run_number }}
+          name: Оликс Перекуп v1.1.${{ github.run_number }}
           body: |
             Автоматическая сборка **Оликс Перекуп**!
             - `olx-perekup-debug.apk` — готовый установочный APK для Android

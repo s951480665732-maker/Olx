@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { Download, Lightbulb, Mic, Plus, Sparkles, Trash2 } from 'lucide-react';
-import { BUILTIN_NLP_STATS, LOCAL_AI_MODELS } from '../engine/localAi';
+import { ExtraAiSettings } from '../components/ExtraAiSettings';
+import { LOCAL_AI_MODELS } from '../engine/localAi';
 import { VOICE_MODELS } from '../engine/voice';
 import { AccentId, ApiAiConfig, ChatTempo, GameSettings, GameState, ThemeId, UserIdea } from '../types';
 
@@ -26,6 +27,7 @@ interface Props {
 }
 
 const THEMES: { id: ThemeId; label: string }[] = [
+  { id: 'light', label: 'Светлая' },
   { id: 'frike', label: 'Frike' },
   { id: 'black', label: 'Чёрная' },
   { id: 'graphite', label: 'Графит' },
@@ -78,7 +80,7 @@ export const SettingsView: React.FC<Props> = ({
       <div className="card">
         <div className="card-title">Нейросеть в игре</div>
         <p className="card-sub">
-          Работает без интернета, ключей и лимитов. Знает {BUILTIN_NLP_STATS.words.toLocaleString('ru-RU')} слов, понимает ошибки, сокращения и {BUILTIN_NLP_STATS.intents} тем.
+          Без ключей и лимитов. Модель скачивается один раз. Для запуска ИИ нужен интернет.
         </p>
         <div className="small muted mb-8">Умная скачиваемая модель (GGUF / ONNX):</div>
         <select
@@ -112,28 +114,12 @@ export const SettingsView: React.FC<Props> = ({
       <div className="card">
         <div className="card-title gap-8"><Mic size={17} color="var(--green)" /> Распознаватель голоса</div>
         <p className="card-sub">
-          Говори вместо того чтобы писать! (Секрет микрофона: <strong>VOICE + PRO</strong>).
+          Микрофон использует распознавание самого браузера, в APK оно может не работать. Офлайн-модели пока не подключены. (Секрет микрофона: <strong>VOICE + PRO</strong>).
         </p>
-        <select
-          className="input mb-8"
-          value={state.selectedVoiceModelId}
-          onChange={(e) => onSelectVoiceModel(e.target.value)}
-        >
-          {VOICE_MODELS.map((v) => (
-            <option key={v.id} value={v.id}>
-              {v.name} — {v.sizeMB} МБ ({v.language})
-            </option>
-          ))}
-        </select>
-        <button
-          className={voiceDownloaded ? 'btn-green' : 'btn-surface'}
-          style={{ width: '100%' }}
-          onClick={() => onDownloadVoiceModel(selectedVoice.id)}
-        >
-          <Download size={15} />
-          {voiceDownloaded ? `Установлен (${selectedVoice.sizeMB} МБ)` : `Скачать голос (${selectedVoice.sizeMB} МБ)`}
-        </button>
       </div>
+
+      {/* Localhost AI (Termux/PC), Dedicated Image AI, and Auto-Updater */}
+      <ExtraAiSettings onToast={onToast} />
 
       {/* Live API keys matching screenshot 6 */}
       <div className="card">

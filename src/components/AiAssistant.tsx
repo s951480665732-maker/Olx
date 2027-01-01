@@ -1,3 +1,7 @@
+import { askLocalModel } from '../engine/llm';
+import { askLocalhostAi, loadLocalhostConfig } from '../engine/localhostAi';
+import { generateAiProductImage, loadImageAiConfig } from '../engine/imageAi';
+import { MAX_MEDIA } from '../engine/media';
 import React, { useRef, useState } from 'react';
 import {
   Globe,
@@ -13,6 +17,7 @@ import {
 import { AI_TASK_PROMPTS } from '../data/aiPrompts';
 import { analyzeImageFile, generateProductSvg } from '../engine/imageGen';
 import {
+  LOCAL_AI_MODELS,
   answerGameQuestion,
   buildCategoryFromPrompt,
   buildProductFromPrompt,
@@ -45,6 +50,7 @@ interface Props {
   initialBrowserOpen?: boolean;
   apiAi: ApiAiConfig;
   selectedModelName: string;
+  selectedModelId: string;
   hasLocalModel: boolean;
   hasVoiceModel: boolean;
   onAddProduct: (product: ProductDef, category?: ProductCategory) => void;
@@ -60,6 +66,7 @@ export const AiAssistant: React.FC<Props> = ({
   initialBrowserOpen = false,
   apiAi,
   selectedModelName,
+  selectedModelId,
   hasLocalModel,
   hasVoiceModel,
   onAddProduct,
@@ -72,7 +79,7 @@ export const AiAssistant: React.FC<Props> = ({
     {
       id: 'welcome',
       sender: 'ai',
-      text: `Привет! Я локальный ИИ (${selectedModelName}). Могу объяснить игру, создать товары с SVG-фото, придумать категории, сгенерировать моды (.zip), разобрать твоё фото или открыть любой экран (с твоего разрешения!).\n\nМеню ⋮ → Браузер ИИ открывает поиск трендов и рекомендаций.`,
+      text: `Привет! Я ИИ-помощник игры. Могу объяснить игру, создать товары с SVG-фото, придумать категории, сгенерировать моды (.zip), разобрать твоё фото или открыть любой экран (с твоего разрешения!).\n\nМеню ⋮ → Браузер ИИ открывает поиск трендов и рекомендаций.`,
     },
   ]);
   const [input, setInput] = useState('');
@@ -172,17 +179,28 @@ export const AiAssistant: React.FC<Props> = ({
         attached ||
         selectedTask === 'create_product' ||
         selectedTask === 'svg_photo' ||
-        /создай товар|добавь товар|сделай товар|нарисуй|svg/.test(lower)
+        /создай товар|добавь товар|сделай товар|нарисуй|svg|картинк/.test(lower)
       ) {
         const { product, newCategory } = buildProductFromPrompt(promptText, attached?.dataUrl, attached?.dominantColor);
+        let generatedUrl: string | undefined;
+        let sourceLabel = 'SVG кодом';
+        if (!attached) {
+          const imgCfg = loadImageAiConfig();
+          const imgRes = await generateAiProductImage(product, imgCfg);
+          if (imgRes.source !== 'svg') {
+            product.photoDataUrl = imgRes.url;
+            generatedUrl = imgRes.url;
+            sourceLabel = imgRes.source === 'sd_localhost' ? 'SD Localhost' : 'ИИ картинок (Pollinations)';
+          }
+        }
         onAddProduct(product, newCategory);
         pushMsg({
           sender: 'ai',
           text: attached
             ? `Разобрал твоё фото (основной цвет ${attached.dominantColor}) и создал товар «${product.name}» за ${product.basePrice.toLocaleString('ru-RU')}! Он уже добавлен в Поиск и Склад-каталог.`
-            : `Создал товар «${product.name}» (${product.basePrice.toLocaleString('ru-RU')}) с чистым кодовым SVG-изображением! Уже в каталоге.`,
-          svgPreview: attached ? undefined : product.customSvg,
-          photoPreview: attached?.dataUrl,
+            : `Создал товар «${product.name}» (${product.basePrice.toLocaleString('ru-RU')}) — фото через ${sourceLabel}! Уже в каталоге.`,
+          svgPreview: attached || generatedUrl ? undefined : product.customSvg,
+          photoPreview: attached?.dataUrl || generatedUrl,
         });
         setBusy(false);
         return;
@@ -201,8 +219,21 @@ export const AiAssistant: React.FC<Props> = ({
         return;
       }
 
-      // 6) Optional external API key if enabled
+      // 6) Localhost AI server on phone (Termux) / PC (Ollama, llama.cpp, LM Studio)
       const taskObj = AI_TASK_PROMPTS.find((t) => t.id === selectedTask) || AI_TASK_PROMPTS[5];
+      const lhCfg = loadLocalhostConfig();
+      if (lhCfg.enabled && lhCfg.url.trim()) {
+        try {
+          const lhReply = await askLocalhostAi(lhCfg, taskObj.systemPrompt, promptText);
+          pushMsg({ sender: 'ai', text: lhReply });
+          setBusy(false);
+          return;
+        } catch (err: any) {
+          pushMsg({ sender: 'ai', text: `Localhost (${lhCfg.url}) не ответил: ${err?.message || 'ошибка'}. Пробую запасной ИИ.` });
+        }
+      }
+
+      // 7) Optional external API key if enabled
       if (apiAi.enabled && apiAi.apiKey.trim()) {
         const live = await callExternalAi(apiAi, taskObj.systemPrompt, promptText);
         if (live) {
@@ -210,9 +241,27 @@ export const AiAssistant: React.FC<Props> = ({
           setBusy(false);
           return;
         }
+        pushMsg({ sender: 'ai', text: 'Внешний ИИ не ответил: проверь ключ API и интернет.' });
       }
 
-      // 7) Built-in smart local answer
+      // 8) Скачанная нейросеть на телефоне (wllama)
+      const localModel = LOCAL_AI_MODELS.find((m) => m.id === selectedModelId);
+      if (hasLocalModel && localModel) {
+        try {
+          const answer = await askLocalModel(
+            localModel,
+            'Ты помощник в игре «Оликс Перекуп», где перепродают технику. Отвечай коротко и по-русски.',
+            promptText
+          );
+          pushMsg({ sender: 'ai', text: answer });
+          setBusy(false);
+          return;
+        } catch (err: any) {
+          pushMsg({ sender: 'ai', text: `Нейросеть не запустилась (${err?.message || 'неизвестная ошибка'}). Отвечаю по шаблону.` });
+        }
+      }
+
+      // 9) Built-in smart local answer
       let reply = answerGameQuestion(promptText);
       if (/секрет|пасхал|наград/.test(lower)) {
         reply += '\n\n(Небольшая подсказка от нейро-кодера: слово NEURO + CODER — слитно!)';
@@ -465,8 +514,8 @@ export const AiAssistant: React.FC<Props> = ({
             handleSend();
           }}
         >
-          <input ref={fileRef} type="file" accept="image/*" hidden onChange={handlePhotoPick} />
-          <button type="button" className="icon-btn" onClick={() => fileRef.current?.click()} title="Отправить фото для товара">
+          <input ref={fileRef} type="file" accept="image/*,video/*" multiple hidden onChange={handlePhotoPick} />
+          <button type="button" className="icon-btn" onClick={() => fileRef.current?.click()} title={`Отправить фото/видео (до ${MAX_MEDIA})`}>
             <Paperclip size={18} />
           </button>
           <button

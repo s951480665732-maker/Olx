@@ -1,7 +1,6 @@
 import React, { useMemo, useState } from 'react';
-import { Check, SlidersHorizontal, Sparkles, X } from 'lucide-react';
-import { ProductImage } from '../components/ProductImage';
-import { formatMoney } from '../engine/gameState';
+import { ArrowLeft, Bell, Clock, Search, Sparkles, X } from 'lucide-react';
+import { ListingCard } from '../components/ListingCard';
 import { MarketListing, ProductCategory, ProductDef } from '../types';
 
 interface Props {
@@ -10,185 +9,184 @@ interface Props {
   allCategories: ProductCategory[];
   searchQuery: string;
   currency: string;
-  onWriteSeller: (listing: MarketListing) => void;
-  onBuyInstant: (listing: MarketListing) => void;
+  favorites: MarketListing[];
+  recentViewed: MarketListing[];
+  recentSearches: string[];
+  onSearchChange: (q: string) => void;
+  onRememberSearch: (q: string) => void;
+  onForgetSearch: (q: string) => void;
+  onSaveSearch: (q: string) => void;
+  onOpenListing: (listing: MarketListing) => void;
+  onToggleFavorite: (listing: MarketListing) => void;
+  onOpenChats: () => void;
   onOpenAi: () => void;
 }
 
-export const SearchView: React.FC<Props> = ({
-  listings,
-  allProducts,
-  allCategories,
-  searchQuery,
-  currency,
-  onWriteSeller,
-  onBuyInstant,
-  onOpenAi,
-}) => {
-  const [selectedCat, setSelectedCat] = useState<string>('all');
-  const [catSheetOpen, setCatSheetOpen] = useState(false);
+const TILES = [
+  { id: 'iphone', label: 'iPhone', icon: '📱' },
+  { id: 'samsung', label: 'Samsung', icon: '📲' },
+  { id: 'tv', label: 'Телевизоры', icon: '📺' },
+  { id: 'laptops', label: 'Ноутбуки', icon: '💻' },
+  { id: 'pcs', label: 'Компьютеры', icon: '🖥️' },
+  { id: 'playstation', label: 'PlayStation', icon: '🎮' },
+  { id: 'audio', label: 'Звук', icon: '🎧' },
+];
 
-  const productMap = useMemo(() => {
-    const map = new Map<string, ProductDef>();
-    allProducts.forEach((p) => map.set(p.id, p));
-    return map;
-  }, [allProducts]);
+export const SearchView: React.FC<Props> = (props) => {
+  const { listings, allProducts, allCategories, searchQuery, currency, favorites, recentViewed, recentSearches } = props;
+  const [mode, setMode] = useState<'home' | 'typing' | 'results'>(searchQuery ? 'results' : 'home');
+  const [category, setCategory] = useState('all');
+  const [sheet, setSheet] = useState(false);
 
-  const counts = useMemo(() => {
-    const c: Record<string, number> = { all: listings.length };
-    listings.forEach((l) => {
-      const p = productMap.get(l.productId);
-      if (p) c[p.categoryId] = (c[p.categoryId] || 0) + 1;
-    });
-    return c;
-  }, [listings, productMap]);
+  const productMap = useMemo(() => new Map(allProducts.map((p) => [p.id, p])), [allProducts]);
+  const favIds = useMemo(() => new Set(favorites.map((f) => f.id)), [favorites]);
+  const liveIds = useMemo(() => new Set(listings.map((l) => l.id)), [listings]);
 
-  const filtered = useMemo(() => {
+  const results = listings.filter((l) => {
+    const p = productMap.get(l.productId);
+    if (!p) return false;
+    if (category !== 'all' && p.categoryId !== category) return false;
     const q = searchQuery.trim().toLowerCase();
-    return listings.filter((l) => {
-      const p = productMap.get(l.productId);
-      if (!p) return false;
-      if (selectedCat !== 'all' && p.categoryId !== selectedCat) return false;
-      if (q && !`${p.name} ${p.brand} ${p.specs || ''} ${l.city}`.toLowerCase().includes(q)) return false;
-      return true;
-    });
-  }, [listings, productMap, selectedCat, searchQuery]);
+    return !q || `${p.name} ${p.brand} ${p.specs || ''} ${l.city}`.toLowerCase().includes(q);
+  });
 
-  const activeCatName =
-    selectedCat === 'all'
-      ? 'Все бренды и техника'
-      : allCategories.find((c) => c.id === selectedCat)?.name || selectedCat;
+  const card = (l: MarketListing) => {
+    const p = productMap.get(l.productId);
+    if (!p) return null;
+    return (
+      <ListingCard
+        key={l.id}
+        listing={l}
+        product={p}
+        currency={currency}
+        favorite={favIds.has(l.id)}
+        inactive={!liveIds.has(l.id)}
+        onOpen={() => props.onOpenListing(l)}
+        onToggleFavorite={() => props.onToggleFavorite(l)}
+      />
+    );
+  };
+
+  const goHome = () => {
+    props.onSearchChange('');
+    setCategory('all');
+    setMode('home');
+  };
+
+  const pickCategory = (id: string) => {
+    setCategory(id);
+    setSheet(false);
+    setMode('results');
+  };
+
+  const searchBox = (
+    <form
+      className="home-search"
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (searchQuery.trim()) props.onRememberSearch(searchQuery.trim());
+        setMode('results');
+      }}
+    >
+      <Search size={18} />
+      <input
+        value={searchQuery}
+        onChange={(e) => props.onSearchChange(e.target.value)}
+        onFocus={() => setMode('typing')}
+        placeholder="Что ищете?"
+        aria-label="Поиск"
+        enterKeyHint="search"
+        autoFocus={mode === 'typing'}
+      />
+    </form>
+  );
 
   return (
     <div>
-      <div className="row-between mb-8">
-        <h2 className="section-heading" style={{ margin: 0 }}>
-          Лента <span className="section-count">{filtered.length}</span>
-        </h2>
-        <button className="btn-surface" style={{ padding: '7px 11px', fontSize: 12 }} onClick={() => setCatSheetOpen(true)}>
-          <SlidersHorizontal size={14} /> {activeCatName}
-        </button>
+      <div className="search-line">
+        {mode !== 'home' && (
+          <button className="round-btn" onClick={goHome} aria-label="Назад"><ArrowLeft size={19} /></button>
+        )}
+        {searchBox}
+        {mode === 'home' && (
+          <button className="round-btn" onClick={props.onOpenChats} aria-label="Уведомления"><Bell size={19} /></button>
+        )}
       </div>
 
-      {/* Quick category chips */}
-      <div className="chip-row">
-        <button className={`chip ${selectedCat === 'all' ? 'active' : ''}`} onClick={() => setSelectedCat('all')}>
-          Все ({listings.length})
-        </button>
-        {['iphone', 'samsung', 'xiaomi', 'tv', 'tablets', 'laptops', 'pcs', 'playstation', 'monitors'].map((cid) => {
-          const cat = allCategories.find((c) => c.id === cid);
-          if (!cat) return null;
-          return (
-            <button key={cid} className={`chip ${selectedCat === cid ? 'active' : ''}`} onClick={() => setSelectedCat(cid)}>
-              {cat.name}
-            </button>
-          );
-        })}
-        {allCategories
-          .filter((c) => c.isCustom)
-          .map((cat) => (
-            <button key={cat.id} className={`chip ${selectedCat === cat.id ? 'active' : ''}`} onClick={() => setSelectedCat(cat.id)}>
-              ✨ {cat.name}
-            </button>
-          ))}
-      </div>
-
-      {selectedCat === 'tv' && (
-        <div className="card" style={{ background: 'rgba(166,203,255,0.08)', borderColor: 'rgba(166,203,255,0.28)' }}>
-          <div className="tiny muted">📺 Совет киномана: на больших экранах выгоднее торговаться. (Секрет раздела: <strong>TVBONUS + 4K</strong>)</div>
-        </div>
+      {mode === 'home' && (
+        <>
+          <div className="cat-grid">
+            <button onClick={() => setSheet(true)}><span>🛒</span>Все категории</button>
+            {TILES.map((t) => (
+              <button key={t.id} onClick={() => pickCategory(t.id)}><span>{t.icon}</span>{t.label}</button>
+            ))}
+          </div>
+          {recentViewed.length > 0 && (
+            <>
+              <h3 className="block-title">Недавно просмотренные объявления</h3>
+              <div className="ad-strip">{recentViewed.map(card)}</div>
+            </>
+          )}
+          {favorites.length > 0 && (
+            <>
+              <h3 className="block-title">Добавлено в Избранное</h3>
+              <div className="ad-strip">{favorites.map(card)}</div>
+            </>
+          )}
+          <h3 className="block-title">Свежие объявления</h3>
+          <div className="ad-grid">{listings.map(card)}</div>
+        </>
       )}
 
-      {filtered.length === 0 ? (
-        <div className="empty-state">
-          <h3>Ничего не найдено</h3>
-          <p className="small">Попроси локальный ИИ создать этот товар кодом с SVG-фоткой!</p>
-          <button className="btn-accent mt-12" onClick={onOpenAi}>
-            <Sparkles size={15} /> Создать товар через ИИ
-          </button>
-        </div>
-      ) : (
-        filtered.map((l) => {
-          const p = productMap.get(l.productId)!;
-          const profit = Math.round(p.basePrice - l.price);
-          return (
-            <div key={l.id} className="card">
-              <div style={{ display: 'flex', gap: 12 }}>
-                <ProductImage product={p} />
-                <div style={{ flex: 1, minWidth: 0 }}>
-                  <div className="row-between">
-                    <span className="bold" style={{ fontSize: 15, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                      {p.name}
-                    </span>
-                    <span className="tiny muted">{l.postedTime}</span>
-                  </div>
-                  <div className="price-mono" style={{ fontSize: 17, marginTop: 2, color: 'var(--text)' }}>
-                    {formatMoney(l.price, currency)}
-                  </div>
-                  <div className="gap-6 mt-8">
-                    <span className="tag">{l.condition}</span>
-                    {l.defect && <span className="tag red">{l.defect}</span>}
-                    {profit > 300 && <span className="tag green">+{formatMoney(profit, currency)}</span>}
-                    {l.isRecommended && <span className="tag accent">рек</span>}
-                  </div>
-                  <div className="tiny muted mt-8">
-                    {l.sellerName} ({l.trait}) · {l.city}
-                  </div>
-                </div>
-              </div>
-              <div className="gap-8 mt-12">
-                <button className="btn-accent" style={{ flex: 1 }} onClick={() => onWriteSeller(l)}>
-                  Написать / Торг
-                </button>
-                <button className="btn-green" style={{ flex: 1 }} onClick={() => onBuyInstant(l)}>
-                  Купить сразу
-                </button>
-              </div>
+      {mode === 'typing' && (
+        <div>
+          {recentSearches.length === 0 && <p className="small muted">Здесь появится история поиска.</p>}
+          {recentSearches.map((q) => (
+            <div key={q} className="history-row">
+              <button onClick={() => { props.onSearchChange(q); setMode('results'); }}>
+                <Clock size={17} /> {q}
+              </button>
+              <button className="icon-btn" onClick={() => props.onForgetSearch(q)} aria-label="Удалить"><X size={17} /></button>
             </div>
-          );
-        })
+          ))}
+        </div>
       )}
 
-      {/* Brand/Category bottom sheet matching screenshot 8 */}
-      {catSheetOpen && (
-        <div className="modal-backdrop" onClick={() => setCatSheetOpen(false)}>
+      {mode === 'results' && (
+        <>
+          <div className="row-between mb-8">
+            <button className="chip" onClick={() => setSheet(true)}>
+              {category === 'all' ? 'Все категории' : allCategories.find((c) => c.id === category)?.name || category}
+            </button>
+            {searchQuery.trim() && (
+              <button className="chip" onClick={() => props.onSaveSearch(searchQuery.trim())}>Сохранить поиск</button>
+            )}
+          </div>
+          <p className="small muted">Найдено объявлений: {results.length}</p>
+          {results.length === 0 ? (
+            <div className="empty-state">
+              <h3>Ничего не найдено</h3>
+              <p className="small">Попроси локальный ИИ создать этот товар.</p>
+              <button className="btn-accent mt-12" onClick={props.onOpenAi}><Sparkles size={15} /> Создать через ИИ</button>
+            </div>
+          ) : (
+            <div className="ad-grid">{results.map(card)}</div>
+          )}
+        </>
+      )}
+
+      {sheet && (
+        <div className="modal-backdrop" onClick={() => setSheet(false)}>
           <div className="modal-sheet" onClick={(e) => e.stopPropagation()}>
             <div className="modal-header">
-              <strong style={{ fontSize: 20 }}>Бренд и категория</strong>
-              <button className="icon-btn" onClick={() => setCatSheetOpen(false)}>
-                <X size={19} />
-              </button>
+              <strong style={{ fontSize: 20 }}>Категории</strong>
+              <button className="icon-btn" onClick={() => setSheet(false)} aria-label="Закрыть"><X size={19} /></button>
             </div>
-            <div className="modal-body" style={{ paddingTop: 4 }}>
-              <button
-                className="row-between"
-                style={{ width: '100%', padding: '13px 4px', borderBottom: '1px solid var(--border)', textAlign: 'left' }}
-                onClick={() => {
-                  setSelectedCat('all');
-                  setCatSheetOpen(false);
-                }}
-              >
-                <span className="bold">Все бренды и категории</span>
-                <span className="gap-6">
-                  <span className="muted">{listings.length}</span>
-                  {selectedCat === 'all' && <Check size={16} color="var(--accent)" />}
-                </span>
-              </button>
-              {allCategories.map((cat) => (
-                <button
-                  key={cat.id}
-                  className="row-between"
-                  style={{ width: '100%', padding: '13px 4px', borderBottom: '1px solid var(--border)', textAlign: 'left' }}
-                  onClick={() => {
-                    setSelectedCat(cat.id);
-                    setCatSheetOpen(false);
-                  }}
-                >
-                  <span>{cat.isCustom ? `✨ ${cat.name}` : cat.name}</span>
-                  <span className="gap-6">
-                    <span className="muted">{counts[cat.id] || 0}</span>
-                    {selectedCat === cat.id && <Check size={16} color="var(--accent)" />}
-                  </span>
+            <div className="modal-body">
+              <button className="sheet-row" onClick={() => pickCategory('all')}>Все категории</button>
+              {allCategories.map((c) => (
+                <button key={c.id} className="sheet-row" onClick={() => pickCategory(c.id)}>
+                  {c.isCustom ? `✨ ${c.name}` : c.name}
                 </button>
               ))}
             </div>

@@ -8,7 +8,11 @@ import { Header } from './components/Header';
 import { PermissionModal } from './components/PermissionModal';
 import { BASE_CATEGORIES, BASE_PRODUCTS, CITIES, DEFECTS, generateMarketListings, NPC_NAMES, pickRandom, TRAITS } from './data/catalog';
 import { hashCodeStr, PROMO_REWARDS } from './data/promos';
-import { createInitialState, formatMoney, formatTime, loadState, saveState } from './engine/gameState';
+import { createInitialState, formatMoney, formatTime, loadState, normalizeState, saveState } from './engine/gameState';
+import { clearMedia } from './engine/media';
+import { loadLocalModel } from './engine/llm';
+import { FavoritesView } from './views/FavoritesView';
+import { ListingDetail } from './views/ListingDetail';
 import { generateProductSvg } from './engine/imageGen';
 import { buildCategoryFromPrompt, buildProductFromPrompt, generateNpcReply, LOCAL_AI_MODELS } from './engine/localAi';
 import {
@@ -23,6 +27,7 @@ import {
 } from './engine/modEngine';
 import { playSfx, vibrate } from './engine/sound';
 import {
+  ChatMedia,
   GameState,
   InstalledMod,
   MarketListing,
@@ -44,7 +49,12 @@ import { WarehouseView } from './views/WarehouseView';
 
 export const App: React.FC = () => {
   const [state, setState] = useState<GameState>(() => loadState());
-  const [activeTab, setActiveTab] = useState<TabId>('chats');
+  const [activeTab, setActiveTab] = useState<TabId>('search');
+  const [openListing, setOpenListing] = useState<MarketListing | null>(null);
+  const [chatToOpen, setChatToOpen] = useState<string | null>(null);
+  const [threadOpen, setThreadOpen] = useState(false);
+  const [llmProgress, setLlmProgress] = useState<number | null>(null);
+  const [llmError, setLlmError] = useState('');
   const [activeAppId, setActiveAppId] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
   const [toast, setToast] = useState<string | null>(null);
@@ -69,7 +79,7 @@ export const App: React.FC = () => {
 
   // Persist game state
   useEffect(() => {
-    saveState(state);
+    if (!saveState(state)) setToast('Память заполнена: игра не сохраняется!');
   }, [state]);
 
   // Persist mods
@@ -182,7 +192,7 @@ export const App: React.FC = () => {
           },
           addToast: (msg) => showToast(msg),
           setTheme: (theme) => setState((prev) => ({ ...prev, settings: { ...prev.settings, theme } })),
-          openTab: (tab) => setActiveTab(tab as TabId),
+          openTab: (tab) => { setOpenListing(null); setActiveTab(tab as TabId); },
           getState: () => stateRef.current,
           mutateState: (fn) => setState((prev) => fn(prev)),
           registerCustomApp: (app) =>
@@ -240,6 +250,7 @@ export const App: React.FC = () => {
     if (!prod) return;
     const existing = state.chats.find((c) => c.listingId === listing.id);
     if (existing) {
+      setChatToOpen(existing.id);
       setActiveTab('chats');
       return;
     }
@@ -269,6 +280,7 @@ export const App: React.FC = () => {
       ],
     }));
     playSfx('msg', state.settings.sounds);
+    setChatToOpen(chatId);
     setActiveTab('chats');
     showToast(`Открыт чат с ${listing.sellerName} (${listing.trait})`);
   };
@@ -323,7 +335,7 @@ export const App: React.FC = () => {
     showToast(`Куплен ${prod.name}! Уже на складе.`);
   };
 
-  const handleSendMessage = (chatId: string, text: string, imageDataUrl?: string) => {
+  const handleSendMessage = (chatId: string, text: string, media?: ChatMedia[]) => {
     const time = formatTime(state.minuteOfDay);
     playSfx('tap', state.settings.sounds);
 
@@ -354,7 +366,7 @@ export const App: React.FC = () => {
               unread: 0,
               messages: [
                 ...c.messages,
-                { id: `u_${Date.now()}`, sender: 'me' as const, text, time, imageDataUrl },
+                { id: `u_${Date.now()}`, sender: 'me' as const, text, time, media },
                 { id: `n_${Date.now() + 1}`, sender: 'npc' as const, text: replyObj.reply, time },
               ],
             }
@@ -687,6 +699,7 @@ export const App: React.FC = () => {
 
   const handlePermissionAllow = () => {
     if (!pendingPerm) return;
+    setOpenListing(null);
     if (pendingPerm.targetType === 'tab') {
       setActiveTab(pendingPerm.targetId as TabId);
     } else if (pendingPerm.targetType === 'browser') {
@@ -698,6 +711,47 @@ export const App: React.FC = () => {
     }
     showToast(`Открыто с твоего разрешения: ${pendingPerm.actionLabel}`);
     setPendingPerm(null);
+  };
+
+  const goTab = (tab: TabId) => {
+    setOpenListing(null);
+    setChatToOpen(null);
+    setActiveTab(tab);
+  };
+
+  const showListing = (listing: MarketListing) => {
+    setOpenListing(listing);
+    setState((p) => ({ ...p, recentViewed: [listing, ...p.recentViewed.filter((x) => x.id !== listing.id)].slice(0, 10) }));
+  };
+
+  const toggleFavorite = (listing: MarketListing) => {
+    const has = state.favorites.some((x) => x.id === listing.id);
+    if (!has && state.favorites.length >= 150) {
+      showToast('В избранном максимум 150 объявлений');
+      return;
+    }
+    setState((p) => ({
+      ...p,
+      favorites: has ? p.favorites.filter((x) => x.id !== listing.id) : [listing, ...p.favorites],
+    }));
+  };
+
+  const openProduct = openListing ? allProducts.find((p) => p.id === openListing.productId) : null;
+
+  const downloadModel = async (id: string) => {
+    const model = LOCAL_AI_MODELS.find((m) => m.id === id);
+    if (!model || llmProgress !== null) return;
+    setLlmError('');
+    setLlmProgress(0);
+    try {
+      await loadLocalModel(model, setLlmProgress);
+      setState((p) => ({ ...p, downloadedLocalModelIds: Array.from(new Set([...p.downloadedLocalModelIds, id])) }));
+      setToast('Нейросеть скачана и запущена!');
+    } catch (err: any) {
+      console.warn(err);
+      setLlmError('Нейросеть не скачалась. Проверь интернет и свободное место.');
+    }
+    setLlmProgress(null);
   };
 
   const unreadChats = state.chats.reduce((s, c) => s + c.unread, 0);
@@ -730,10 +784,18 @@ export const App: React.FC = () => {
         </div>
       )}
 
+      {llmProgress !== null && (
+        <div className="llm-banner">Скачиваю нейросеть: {llmProgress}%. Не закрывай игру.</div>
+      )}
+      {llmError && (
+        <div className="llm-banner error">
+          <span>{llmError}</span>
+          <button onClick={() => setLlmError('')} aria-label="Закрыть"><X size={15} /></button>
+        </div>
+      )}
+
       <Header
-        searchQuery={searchQuery}
-        onSearchChange={setSearchQuery}
-        onSearchSubmit={() => setActiveTab('search')}
+        onBack={['warehouse', 'journal', 'apps', 'settings'].includes(activeTab) ? () => goTab('profile') : undefined}
         city={state.city}
         onCityClick={() => {
           const idx = CITIES.indexOf(state.city);
@@ -747,22 +809,64 @@ export const App: React.FC = () => {
         minuteOfDay={state.minuteOfDay}
         onRefresh={refreshMarket}
         onBalanceClick={() => {
-          setActiveTab('apps');
+          goTab('apps');
           setActiveAppId('finance');
         }}
       />
 
-      <main className="main-content">
-        {activeTab === 'search' && (
+      <main className={`main-content ${threadOpen ? 'thread' : ''}`}>
+        {openListing && openProduct && (
+          <ListingDetail
+            listing={openListing}
+            product={openProduct}
+            currency={state.settings.currency}
+            active={state.listings.some((l) => l.id === openListing.id)}
+            favorite={state.favorites.some((l) => l.id === openListing.id)}
+            onBack={() => setOpenListing(null)}
+            onToggleFavorite={() => toggleFavorite(openListing)}
+            onBuy={() => handleBuyInstant(openListing)}
+            onWrite={() => {
+              handleWriteSeller(openListing);
+              setOpenListing(null);
+            }}
+          />
+        )}
+
+        {!openListing && activeTab === 'search' && (
           <SearchView
             listings={state.listings}
             allProducts={allProducts}
             allCategories={allCategories}
             searchQuery={searchQuery}
             currency={state.settings.currency}
-            onWriteSeller={handleWriteSeller}
-            onBuyInstant={handleBuyInstant}
+            favorites={state.favorites}
+            recentViewed={state.recentViewed}
+            recentSearches={state.recentSearches}
+            onSearchChange={setSearchQuery}
+            onRememberSearch={(q) => setState((p) => ({ ...p, recentSearches: [q, ...p.recentSearches.filter((x) => x !== q)].slice(0, 10) }))}
+            onForgetSearch={(q) => setState((p) => ({ ...p, recentSearches: p.recentSearches.filter((x) => x !== q) }))}
+            onSaveSearch={(q) => {
+              setState((p) => ({ ...p, savedSearches: [q, ...p.savedSearches.filter((x) => x !== q)] }));
+              showToast('Поиск сохранён в Избранном');
+            }}
+            onOpenListing={showListing}
+            onToggleFavorite={toggleFavorite}
+            onOpenChats={() => goTab('chats')}
             onOpenAi={() => setAiOpen(true)}
+          />
+        )}
+
+        {!openListing && activeTab === 'favorites' && (
+          <FavoritesView
+            favorites={state.favorites}
+            listings={state.listings}
+            allProducts={allProducts}
+            currency={state.settings.currency}
+            savedSearches={state.savedSearches}
+            onOpenListing={showListing}
+            onToggleFavorite={toggleFavorite}
+            onRunSearch={(q) => { setSearchQuery(q); goTab('search'); }}
+            onDeleteSearch={(q) => setState((p) => ({ ...p, savedSearches: p.savedSearches.filter((x) => x !== q) }))}
           />
         )}
 
@@ -776,6 +880,8 @@ export const App: React.FC = () => {
             onOpenChat={(id) =>
               setState((p) => ({ ...p, chats: p.chats.map((c) => (c.id === id ? { ...c, unread: 0 } : c)) }))
             }
+            initialChatId={chatToOpen}
+            onThreadChange={setThreadOpen}
             onSendMessage={handleSendMessage}
             onCompleteDeal={handleCompleteDeal}
             onProposeSwap={handleProposeSwap}
@@ -963,7 +1069,8 @@ export const App: React.FC = () => {
               setState((p) => ({ ...p, balance: p.balance - cost, promotionLevel: lvl, promotionDaysLeft: 5 }));
               showToast('Продвижение активировано на 5 дней!');
             }}
-            onOpenWarehouse={() => setActiveTab('warehouse')}
+            onOpenWarehouse={() => goTab('warehouse')}
+            onOpenTab={goTab}
           />
         )}
 
@@ -975,13 +1082,7 @@ export const App: React.FC = () => {
             onRedeemPromo={handleRedeemPromo}
             onSaveName={(name) => { setState((p) => ({ ...p, playerName: name })); showToast(`Имя сохранено: ${name}`); }}
             onSelectLocalModel={(id) => setState((p) => ({ ...p, selectedLocalModelId: id }))}
-            onDownloadLocalModel={(id) => {
-              setState((p) => ({
-                ...p,
-                downloadedLocalModelIds: Array.from(new Set([...p.downloadedLocalModelIds, id])),
-              }));
-              showToast('Профиль локальной нейросети подготовлен и сохранён!');
-            }}
+            onDownloadLocalModel={downloadModel}
             onSelectVoiceModel={(id) => setState((p) => ({ ...p, selectedVoiceModelId: id }))}
             onDownloadVoiceModel={(id) => {
               setState((p) => ({
@@ -1009,7 +1110,7 @@ export const App: React.FC = () => {
             onImportSave={(raw) => {
               try {
                 const decoded = JSON.parse(decodeURIComponent(escape(atob(raw.trim()))));
-                setState(decoded);
+                setState(normalizeState(decoded));
                 showToast('Сохранение восстановлено!');
               } catch {
                 showToast('Неверный код сохранения');
@@ -1017,6 +1118,7 @@ export const App: React.FC = () => {
             }}
             onResetGame={() => {
               if (!window.confirm('Начать игру заново? Весь прогресс сбросится.')) return;
+              clearMedia();
               setState(createInitialState());
               showToast('Игра сброшена!');
             }}
@@ -1026,7 +1128,7 @@ export const App: React.FC = () => {
       </main>
 
       {/* Dedicated Floating AI Button */}
-      <button
+      {!threadOpen && !openListing && <button
         className="ai-fab"
         onClick={() => setAiOpen(true)}
         aria-label="Открыть ИИ помощника"
@@ -1034,9 +1136,9 @@ export const App: React.FC = () => {
       >
         <Sparkles size={23} />
         <span className="ai-fab-label">ИИ</span>
-      </button>
+      </button>}
 
-      <BottomNav activeTab={activeTab} onSelect={setActiveTab} unreadChats={unreadChats} />
+      <BottomNav activeTab={activeTab} onSelect={goTab} unreadChats={unreadChats} />
 
       {/* First-launch Download Consent Modal */}
       {!state.downloadPromptAnswered && (
@@ -1045,15 +1147,9 @@ export const App: React.FC = () => {
           selectedVoiceId={state.selectedVoiceModelId}
           onSelectAi={(id) => setState((p) => ({ ...p, selectedLocalModelId: id }))}
           onSelectVoice={(id) => setState((p) => ({ ...p, selectedVoiceModelId: id }))}
-          onDownload={(includeAi, includeVoice) => {
-            setState((p) => ({
-              ...p,
-              downloadPromptAnswered: true,
-              downloadPromptDeclined: false,
-              downloadedLocalModelIds: includeAi ? Array.from(new Set([...p.downloadedLocalModelIds, p.selectedLocalModelId])) : p.downloadedLocalModelIds,
-              downloadedVoiceModelIds: includeVoice ? Array.from(new Set([...p.downloadedVoiceModelIds, p.selectedVoiceModelId])) : p.downloadedVoiceModelIds,
-            }));
-            showToast('Готово! Локальные компоненты подключены.');
+          onDownload={(includeAi) => {
+            setState((p) => ({ ...p, downloadPromptAnswered: true, downloadPromptDeclined: false }));
+            if (includeAi) downloadModel(state.selectedLocalModelId);
           }}
           onDecline={() => {
             setState((p) => ({ ...p, downloadPromptAnswered: true, downloadPromptDeclined: true }));
@@ -1069,7 +1165,8 @@ export const App: React.FC = () => {
         initialBrowserOpen={aiBrowserOpen}
         apiAi={state.apiAi}
         selectedModelName={selectedAiModel.name}
-        hasLocalModel={state.downloadedLocalModelIds.length > 0}
+        selectedModelId={selectedAiModel.id}
+        hasLocalModel={state.downloadedLocalModelIds.includes(selectedAiModel.id)}
         hasVoiceModel={state.downloadedVoiceModelIds.length > 0}
         onAddProduct={handleAddProductFromAi}
         onAddCategory={(cat) => {

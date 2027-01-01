@@ -6,7 +6,7 @@ interface Props {
   product: ProductDef;
   photoDataUrl?: string;
   customSvg?: string;
-  size?: 'sm' | 'md' | 'lg';
+  size?: 'sm' | 'md' | 'lg' | 'fill';
   badgeLetter?: string;
   badgeColor?: string;
 }
@@ -26,7 +26,7 @@ export const ProductImage: React.FC<Props> = ({
     return svgToDataUrl(svg);
   }, [product, photoDataUrl, customSvg]);
 
-  const cls = size === 'lg' ? 'thumb-wrap lg' : size === 'sm' ? 'thumb-wrap sm' : 'thumb-wrap';
+  const cls = size === 'fill' ? 'thumb-wrap fill' : size === 'lg' ? 'thumb-wrap lg' : size === 'sm' ? 'thumb-wrap sm' : 'thumb-wrap';
 
   return (
     <div className={cls} style={{ position: 'relative', overflow: 'visible' }}>

@@ -1,11 +1,8 @@
 import React from 'react';
-import { ChevronDown, MapPin, RefreshCw, Search } from 'lucide-react';
+import { ArrowLeft, ChevronDown, MapPin, RefreshCw } from 'lucide-react';
 import { formatMoney, formatTime } from '../engine/gameState';
 
 interface Props {
-  searchQuery: string;
-  onSearchChange: (q: string) => void;
-  onSearchSubmit: () => void;
   city: string;
   onCityClick: () => void;
   day: number;
@@ -14,63 +11,27 @@ interface Props {
   minuteOfDay: number;
   onRefresh: () => void;
   onBalanceClick: () => void;
+  onBack?: () => void;
 }
 
-export const Header: React.FC<Props> = ({
-  searchQuery,
-  onSearchChange,
-  onSearchSubmit,
-  city,
-  onCityClick,
-  day,
-  balance,
-  currency,
-  minuteOfDay,
-  onRefresh,
-  onBalanceClick,
-}) => {
-  return (
-    <header className="top-header">
-      <div className="search-row">
-        <form
-          className="search-box"
-          onSubmit={(e) => {
-            e.preventDefault();
-            onSearchSubmit();
-          }}
-        >
-          <Search size={17} color="var(--text-muted)" />
-          <input
-            value={searchQuery}
-            onChange={(e) => onSearchChange(e.target.value)}
-            placeholder="Поиск телефонов, ТВ, ноутов..."
-            aria-label="Поиск товаров"
-          />
-          <button type="submit" className="btn-accent btn-pill">
-            Найти
-          </button>
-        </form>
-        <button className="icon-btn" onClick={onCityClick} title={`Город: ${city}`} aria-label="Сменить город">
-          <MapPin size={19} />
+export const Header: React.FC<Props> = ({ city, onCityClick, day, balance, currency, minuteOfDay, onRefresh, onBalanceClick, onBack }) => (
+  <header className="top-header">
+    <div className="status-row">
+      <div className="status-left">
+        {onBack && (
+          <button className="icon-btn" onClick={onBack} aria-label="В профиль"><ArrowLeft size={18} /></button>
+        )}
+        <span className="day-pill">День {day}</span>
+        <button className="balance-text" onClick={onBalanceClick} title="Финансы">
+          {formatMoney(balance, currency)}
+          <ChevronDown size={14} />
         </button>
       </div>
-
-      <div className="status-row">
-        <div className="status-left">
-          <span className="day-pill">День {day}</span>
-          <button className="balance-text" onClick={onBalanceClick} title="Финансы">
-            {formatMoney(balance, currency)}
-            <ChevronDown size={14} color="var(--text-muted)" />
-          </button>
-        </div>
-        <div className="status-right">
-          <span>Время</span>
-          <span className="time-value">{formatTime(minuteOfDay)}</span>
-          <button className="icon-btn" style={{ width: 28, height: 28 }} onClick={onRefresh} title="Обновить рынок" aria-label="Обновить рынок">
-            <RefreshCw size={15} />
-          </button>
-        </div>
+      <div className="status-right">
+        <span className="time-value">{formatTime(minuteOfDay)}</span>
+        <button className="icon-btn" onClick={onCityClick} aria-label="Сменить город" title={`Город: ${city}`}><MapPin size={17} /></button>
+        <button className="icon-btn" onClick={onRefresh} aria-label="Обновить рынок" title="Обновить рынок"><RefreshCw size={16} /></button>
       </div>
-    </header>
-  );
-};
+    </div>
+  </header>
+);
